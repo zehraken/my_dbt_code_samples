@@ -1,0 +1,140 @@
+version: 2
+
+models:
+  - name: supply_chain_fct_inv_tr_kwc_asia_stocks
+    description: >
+      Fact table that calculates KW-Commerce (KWC) stock allocations from China (Asia) warehouse to other regions
+      based on demand plan data. Uses an iterative algorithm to optimize stock allocation by calculating stock
+      reach days (how many days current stock will last) and allocating Asia warehouse inventory proportionally.
+      
+      The model:
+      1. Calculates available stock for KWC by combining FBA stocks, transfer orders, and WHEU stocks
+      2. Determines stock reach days by comparing cumulative sales demand against available stock
+      3. Uses iterative calculation to optimize allocation when multiple regions compete for Asia warehouse stock
+      4. Allocates stock between PO (Purchase Order) and 3PL channels based on available quantities and factors
+      5. Tracks PO status breakdown (ordered, in-transit) for allocated quantities
+      
+      The iterative process ensures fair distribution of limited Asia warehouse stock across regions based on
+      their sales velocity and stock needs, maximizing stock coverage days for all regions.
+    config:
+      elementary:
+        timestamp_column: report_date
+    columns:
+        - name: surrogate_key
+          description: >
+            Unique surrogate key generated from seller_code, region, asin, and report_date using
+            dbt_utils.generate_surrogate_key(). Ensures uniqueness for each KWC-ASIN-region combination
+            on each reporting date. Used as the unique key for incremental materialization.
+          data_tests:
+            - unique
+            - not_null
+            
+        - name: report_date
+          description: >
+            The reporting date for which the stock allocation is calculated. Typically set to the
+            inventory tracker reporting date using get_inv_tr_reporting_date() macro. All calculations
+            and allocations are based on stock and demand data as of this date.
+            
+        - name: seller_code
+          description: >
+            Seller code identifier, always set to 'KWC' (KW-Commerce) for this table. This table
+            specifically handles KWC seller allocations from the Asia warehouse.
+            
+        - name: region
+          description: >
+            Geographic region code where the allocated stock will be sent. Represents the destination
+            region for stock allocation from the Asia (China) warehouse. Examples: 'US', 'EU', etc.
+            
+        - name: asin
+          description: >
+            Amazon Standard Identification Number (ASIN) identifying the product. Stock allocation
+            is calculated separately for each ASIN-region combination.
+            
+        - name: sales_velocity
+          description: >
+            Average daily sales units per day (sales_units_per_day) calculated from the demand plan.
+            Represents the expected daily consumption rate for this ASIN in this region. Used to
+            calculate how many days the current stock will last (stock reach days).
+            
+        - name: h_woc_amz_inb_stocks_in_days
+          description: >
+            Stock reach days expressed in days - the number of days that current available stock
+            (including inbound Amazon stocks) will last based on sales velocity. Calculated as the
+            maximum day number where cumulative sales demand is less than or equal to available stock.
+            Higher values indicate better stock coverage. Also referred to as 'sr_days' in calculations.
+            
+        - name: h_woc_amz_inb_stocks
+          description: >
+            Stock reach days expressed in weeks (WOC - Weeks of Coverage). Calculated as
+            h_woc_amz_inb_stocks_in_days divided by 7. Provides a more intuitive measure of stock
+            coverage in weekly units. Used for reporting and analysis purposes.
+            
+        - name: allocated_asia_kwc_quantity
+          description: >
+            The total quantity allocated from Asia warehouse to this region-ASIN combination.
+            This is the 'needed_quantity' calculated based on the difference between maximum stock
+            reach days and current stock reach days, multiplied by sales velocity. Represents the
+            amount of stock needed to extend coverage to match the maximum reach days across all
+            regions for this ASIN. This is the primary allocation amount before splitting between
+            PO and 3PL channels.
+            
+        - name: asia_kwc_quantity
+          description: >
+            Total available quantity in the Asia warehouse for this ASIN. This is the source
+            quantity from which allocations are made to different regions. Used to calculate
+            allocation factors and ensure allocations don't exceed available stock.
+            
+        - name: needed_sr_days
+          description: >
+            Additional stock reach days needed beyond the current stock reach days to match the
+            maximum stock reach days (max_Sr_Days) across all regions for this ASIN. Calculated
+            as the difference between iterated maximum stock reach days and current stock reach
+            days. Also referred to as 'additional_sr_Days' in calculations. Used to determine
+            how much additional stock allocation is needed.
+            
+        - name: max_Sr_Days
+          description: >
+            The maximum stock reach days achieved after iterative calculation, including additional
+            days from Asia warehouse allocation. This represents the final optimized stock coverage
+            days for this region-ASIN combination after allocation. Also referred to as
+            'iterated_max_sr_days' in calculations. The iterative process ensures all regions get
+            fair allocation to reach similar coverage levels.
+            
+        - name: allocated_po_asia_kwc_quantity
+          description: >
+            Portion of allocated_asia_kwc_quantity allocated through Purchase Order (PO) channel.
+            Calculated by multiplying needed_quantity by the PO factor (factor_po) from
+            kwc_asia_purchase_orders. Represents stock that will be allocated via PO orders from
+            the Asia warehouse.
+            
+        - name: allocated_3pl_asia_kwc_quantity
+          description: >
+            Portion of allocated_asia_kwc_quantity allocated through 3PL (Third-Party Logistics)
+            channel. Calculated by multiplying needed_quantity by the 3PL factor (factor_3pl) from
+            kwc_asia_purchase_orders. Represents stock that will be allocated via 3PL fulfillment
+            from the Asia warehouse.
+            
+        - name: qty_3pl
+          description: >
+            Total 3PL quantity available in the Asia warehouse for this ASIN. This is the source
+            quantity for 3PL allocations. Used to calculate 3PL allocation factors and ensure
+            allocations don't exceed available 3PL stock.
+            
+        - name: qty_po
+          description: >
+            Total PO quantity available in the Asia warehouse for this ASIN. This is the source
+            quantity for PO allocations. Used to calculate PO allocation factors and ensure
+            allocations don't exceed available PO stock.
+            
+        - name: qty_po_ordered
+          description: >
+            Portion of allocated_po_asia_kwc_quantity that is in 'ordered' status. Calculated by
+            multiplying allocated_po_asia_kwc_quantity by the PO ordered factor (factor_po_ordered).
+            Represents PO stock that has been ordered but not yet in transit.
+            
+        - name: qty_po_intransit
+          description: >
+            Portion of allocated_po_asia_kwc_quantity that is in 'in-transit' status. Calculated by
+            multiplying allocated_po_asia_kwc_quantity by the PO in-transit factor (factor_po_intransit).
+            Represents PO stock that is currently being shipped from the Asia warehouse to the
+            destination region.

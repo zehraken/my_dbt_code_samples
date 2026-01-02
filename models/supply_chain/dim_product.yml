@@ -1,0 +1,167 @@
+version: 2
+
+models:
+  - name: dim_product
+    description: >
+                  Main product information table. This table data is coming from netsuite erp. The main sources is netsuite item and item aliases.
+                  But for old products there are some additional data sources like
+                  -KWC old products coming from microttech, this data is not changing, it is a static data just to be compatible with data in other tables.
+                  -Some missing products are uploaded through a manual upload file, this is also a non-changing data.
+                  -The remaining data is calculated based on the above ones and order data source from amazon. All other products that do not exists above data sets are included here.
+
+                  These data sources are merged into a single data table, then additional attributes calculated;
+                  -Akeneo brand and product attributes based on the Sellerx SKU is calculated.
+                  -If any remaining info coming from Akeneo is not fetched through SellerX SKU than any asin having those
+                    values are mapped to the products through asin join at the end of the calculation to fecth more brand and product attribute data.
+    columns:
+        - name: surrogate_key
+          description: sku
+          data_tests:
+            - unique
+            - not_null
+        - name: item_id
+          description: Unique id for the base table. Also used generating surrogate key
+          # data_tests:
+          #   - unique
+          #   - not_null
+        - name: sku
+          description: SKU information used on differenet channels.
+          # data_tests:
+          # - not_null
+        - name: subsidiary_id
+          description: Gives the legal subsidiary id information of the product. This is the FK to the subsidiary dimension.
+          # data_tests:
+          # - not_null
+        - name: brand_id
+          description: Gives the marketing brand id information of the product. This is the FK to the brand dimension.
+          # data_tests:
+          # - not_null
+        - name: manufacturer_country_code
+          description: The 2-letter country code for teh manufacturer country.
+          # data_tests:
+          # - not_null
+        - name: marketplace_id
+          description: Marketplaces like FBA, FBM.
+          # data_tests:
+          # - not_null
+        - name: sellerx_sku
+          description: This is the unique id generated for each SKU by SellerX
+          # data_tests:
+          # - not_null
+        - name: upc_code
+          description: The Universal Product Code (UPC) is a unique 12-digit number assigned to each individual product sold in stores and online.
+          # data_tests:
+          # - not_null
+        - name: asin
+          description: >
+            An Amazon Standard Identification Number (ASIN) is a 10-character alphanumeric
+            unique identifier assigned by Amazon.com and its partners for product identification within the Amazon organization
+            Enriched from the last Amazon order instead of relying on Netsuite.
+          # data_tests:
+          # - not_null
+        - name: fnsku
+          description: >
+            FNSKU stands for Fulfillment Network Stock Keeping Unit. It is used by Amazon so
+            they can identify a product as being unique to a specific seller.
+          # data_tests:
+          # - not_null
+        - name: item_type
+          description: it give the type of item like Assemply, Item, InvPart etc.
+          # data_tests:
+          # - not_null
+        - name: inactive
+          description: The status of the product.
+          # data_tests:
+          # - not_null
+        - name: discontinued_item
+          description: The status of the product.
+          # data_tests:
+          # - not_null
+        - name: product_description
+          description: The title or description of the product.
+          # data_tests:
+          # - not_null
+        - name: lot_control
+          description: >
+            Lot control is the process of tracking every piece of inventory that
+            enters the warehouse by assigning numbers as 'Lot IDs'
+          # data_tests:
+          # - not_null
+        - name: expiry_dated
+          description: Expiry-Dated of the product
+          # data_tests:
+          # - not_null
+        - name: add_doc_required
+          description: Documentation needs to be added.
+          # data_tests:
+          # - not_null
+        - name: natural_length_cm
+          description: Lenght in cm
+          # data_tests:
+          # - not_null
+        - name: natural_width_cm
+          description: Width in cm
+          # data_tests:
+          # - not_null
+        - name: natural_height_cm
+          description: Height in cm
+          # data_tests:
+          # - not_null
+        - name: net_weight_kg
+          description: weight in kg
+          # data_tests:
+          # - not_null
+        - name: packed_length_cm
+          description: Packet lenght in cm
+          # data_tests:
+          # - not_null
+        - name: packed_width_cm
+          description: Packed width in cm
+          # data_tests:
+          # - not_null
+        - name: packed_height_cm
+          description: Packed height in cm
+          # data_tests:
+          # - not_null
+        - name: volume_m3_ps
+          description: Volume in m3
+          # data_tests:
+          # - not_null
+        - name: gross_weight_kg
+          description: Gross weight of the product
+          # data_tests:
+          # - not_null
+        - name: unit_per_ctn
+          description: Units in per cartoon
+          # data_tests:
+          # - not_null
+        - name: length_ctn_cm
+          description: Cartoon length in cm
+          # data_tests:
+          # - not_null
+        - name: width_ctn_cm
+          description: Cartoon width in cm
+          # data_tests:
+          # - not_null
+        - name: height_ctn_cm
+          description: Cartoon height in cm
+          # data_tests:
+          # - not_null
+        - name: master_ctn_gw_kg
+          description: Cartoon gross weitgh in kg
+          # data_tests:
+          # - not_null
+        - name: moq
+          description: Minimum order quantity value.
+          # data_tests:
+          # - not_null
+        - name: Supplier_Lead_Time
+          description: Lead Time for supplier
+          # data_tests:
+          # - not_null
+        - name: global_parent_asin
+          description: >
+            An Amazon Global ASIN (Amazon Standard Identification Number) is a product identifier that
+            is linked across multiple Amazon markets
+          # data_tests:
+          # - not_null

@@ -1,0 +1,128 @@
+version: 2
+
+models:
+  - name: demand_planning_app_fct_monthly_kpis_internal
+    description: >
+      Internal fact table that consolidates monthly KPIs (Key Performance Indicators) from multiple sources
+      for the demand planning application. This table aggregates various business metrics including sales,
+      revenue, margins, pricing, inventory, and marketing performance metrics.
+      
+      The model combines data from:
+      - Amazon FBA and FBM sales (fct_amazon_kpi_performance)
+      - Off-Amazon sales channels (fct_sales_orders)
+      - Pricing data (fct_amazon_pricing)
+      - BSR rankings (fct_amazon_bsr)
+      - Inventory performance (supply_chain_fct_inv_tr_fba_performance)
+      - Buy box data (fct_amazon_buybox_asin)
+      - Review data (fct_brightdata_amazon_pdp)
+      
+      KPIs are calculated separately for different channels (Amazon FBA, Amazon FBM, off-Amazon channels)
+      and regions, then unified into a single structure. Each KPI is tagged with its type (QUANTITY,
+      AMOUNT, PERCENTAGE, PRICE, DAY, RATING, COUNT) and includes month indexing for time-series analysis.
+      
+      The table excludes discontinued sellers and filters out invalid marketplaces (MCF, NON-AMAZON).
+      All monetary values are standardized to EUR using currency conversion rates.
+    config:
+      elementary:
+        timestamp_column: kpi_month_start
+    columns:
+        - name: surrogate_key
+          description: >
+            Unique surrogate key generated from kpi_name, kpi_month_start, channel, region, sellerx_sku,
+            and asin using dbt_utils.generate_surrogate_key(). Ensures uniqueness for each KPI-region-
+            ASIN-SKU combination per month. Used as the unique key for the table.
+          data_tests:
+            - unique
+            - not_null
+            
+        - name: kpi_month_index
+          description: >
+            Numeric index representing the number of months between kpi_month_start and current_date.
+            Calculated using timestampdiff(month, kpi_month_start, current_date). Negative values indicate
+            future months, zero indicates current month, positive values indicate past months. Used for
+            time-series analysis and filtering data by recency.
+            
+        - name: kpi_month
+          description: >
+            Formatted month identifier combining 'M' prefix with kpi_month_index (e.g., 'M0' for current
+            month, 'M-1' for last month, 'M1' for next month). Provides a standardized way to reference
+            months relative to the current date in reports and analyses.
+            
+        - name: kpi_type
+          description: >
+            Category classification of the KPI metric type. Values:
+            - 'QUANTITY': Unit-based metrics (e.g., units sold)
+            - 'AMOUNT': Monetary values in EUR (e.g., net sales, revenue, margins, ad spends)
+            - 'PERCENTAGE': Ratio metrics expressed as percentages (e.g., FBA%, CM%, TACOS%)
+            - 'PRICE': Price-related metrics (e.g., average sales price, BSR)
+            - 'DAY': Day-based metrics (e.g., out of stock days, days without buy box)
+            - 'RATING': Rating metrics (e.g., review rating)
+            - 'COUNT': Count-based metrics (e.g., review count)
+            Used to group and filter KPIs by their measurement type.
+            
+        - name: kpi_name
+          description: >
+            Specific name/identifier of the KPI metric. Examples include:
+            - 'ACTUAL_UNITS_SOLD_AMAZON', 'ACTUAL_UNITS_SOLD_MERCHANT', 'ACTUAL_UNITS_SOLD_FBM', 'ACTUAL_UNITS_SOLD_B2B'
+            - 'FBA_PERCENTAGE', 'FBM_PERCENTAGE', 'OFF_AMAZON_SALES_PERCENTAGE'
+            - 'NET_SALES_EUR', 'REVENUE_EUR'
+            - 'CM3_EUR', 'CM4_EUR', 'CM3_EUR_PERCENTAGE', 'CM4_EUR_PERCENTAGE'
+            - 'AVERAGE_SALES_PRICE_EUR', 'AVERAGE_BSR'
+            - 'OUT_OF_STOCK_DAYS', 'DAYS_WITHOUT_BUY_BOX'
+            - 'AD_SPENDS_EUR', 'NET_TACOS_PERCENTAGE'
+            - 'REVIEW_RATING', 'REVIEW_COUNT'
+            Used to identify and filter specific metrics in queries and reports.
+            
+        - name: kpi_month_start
+          description: >
+            First day of the month for which the KPI is calculated, in date format. Calculated using
+            date_trunc('month', [source_date_field]). All KPIs are aggregated at monthly granularity.
+            This date represents the start of the reporting period and is used for time-based filtering
+            and joining with other time-series data.
+            
+        - name: channel
+          description: >
+            Sales channel identifier where the KPI was measured. Values include:
+            - 'Amazon': Amazon marketplace (FBA and FBM combined)
+            - Specific channel names from fct_sales_orders (e.g., 'Walmart', 'eBay', etc.) for off-Amazon sales
+            Used to segment KPIs by sales channel and analyze channel-specific performance.
+            
+        - name: region
+          description: >
+            Geographic region code where the KPI was measured. Values include:
+            - 'US', 'EU', 'UK', 'CA', 'JP', 'AU' for specific regions
+            - For EU region, data may be aggregated from multiple EU countries (DE, FR, IT, ES)
+            Region is determined based on sellerx_region, ship_from_country, or country mappings depending
+            on the data source. Used to segment KPIs by geographic location.
+            
+        - name: asin
+          description: >
+            Amazon Standard Identification Number (ASIN) identifying the product. For products without
+            an ASIN, this is set to '-'. Used to identify the specific product for which the KPI is
+            calculated. Some KPIs may be aggregated at ASIN level while others may be at SKU level.
+            
+        - name: parent_asin
+          description: >
+            Parent ASIN from int_dp_products lookup, representing the parent product in a product hierarchy.
+            Only populated for non-Walmart channels. Used to aggregate KPIs at parent product level for
+            products with variants or child products. NULL if no parent relationship exists.
+            
+        - name: sellerx_sku
+          description: >
+            SellerX SKU identifier from dim_product lookup. For products without a matching SKU, this
+            is set to '-'. The SKU is derived from the primary product record (is_alias = 'FALSE',
+            source = 'netsuite'). Used to link KPIs to internal product master data and enable SKU-level
+            analysis and reporting.
+            
+        - name: kpi_value
+          description: >
+            The calculated value of the KPI metric. The unit and meaning depend on kpi_type and kpi_name:
+            - For QUANTITY type: Number of units (e.g., units sold)
+            - For AMOUNT type: Monetary value in EUR (e.g., net sales, revenue, margins, ad spends)
+            - For PERCENTAGE type: Ratio as decimal (e.g., 0.25 for 25%)
+            - For PRICE type: Price in EUR or BSR rank number
+            - For DAY type: Number of days
+            - For RATING type: Rating value (typically 1-5 scale)
+            - For COUNT type: Count value
+            All monetary values are converted to EUR using average monthly currency rates. NULL values
+            may occur when calculations cannot be performed (e.g., division by zero).

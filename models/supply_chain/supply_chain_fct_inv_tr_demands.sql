@@ -116,7 +116,6 @@ stock_transactions as (
         'INITIALSTOCK' as type,
         'ON HAND' as sub_type,
         spt.stock_date,
-        --, spt.SELLER_CODE as SELLER_CODE
         spt.region,
         spt.asin,
         sum(
@@ -129,12 +128,9 @@ stock_transactions as (
     left join stocks_3pl as pl3
         on spt.region = pl3.region
         and spt.asin = pl3.asin
-        --and spt.stock_date = pl3.report_date
-        --and spt.seller_Code = pl3.seller_Code
     left join transfer_orders as tord
         on spt.region = tord.region
         and spt.asin = tord.asin
-        --and spt.seller_Code = tord.seller_Code
     left join blanket_po as bpo
         on spt.region = bpo.region
         and spt.asin = bpo.asin
@@ -154,7 +150,6 @@ stock_transactions as (
             'TRANSACTIONS' as type,
             'COMING_ORDER' as sub_type,
             po.eta as stock_date,
-            --, po.seller_code
             po.region,
             po.asin,
             sum(po.quantity_tobe_received) as stock_quantity
@@ -177,7 +172,6 @@ stock_transactions as (
                     and coalesce(pox.warehouse_type, '-') = 'FBA'
                     and po.asin = pox.asin
                     and po.region = pox.region
-                    --and po.seller_Code = pox.seller_Code
                     and po.eta = pox.eta
                     and po.warehouse_type = pox.warehouse_type
                     and pox.seller_code not in ('KWC')
@@ -249,7 +243,6 @@ stock_transactions_kwc as (
         'INITIALSTOCK' as type,
         'ON HAND' as sub_type,
         spt.stock_date,
-        --, spt.SELLER_CODE as SELLER_CODE
         spt.region,
         spt.asin,
         sum(
@@ -264,16 +257,12 @@ stock_transactions_kwc as (
     left join transfer_orders as tord
         on spt.region = tord.region
         and spt.asin = tord.asin
-        --and spt.seller_Code = tord.seller_Code
     left join kwc_asia_stocks as asia
         on spt.region = asia.region
         and spt.asin = asia.asin
-        --and spt.seller_Code = asia.seller_Code
-        --and spt.stock_date = asia.report_date
     left join kwc_wheu_stocks as kwc_po
         on spt.region = kwc_po.region
         and spt.asin = kwc_po.asin
-        --and spt.seller_Code = kwc_po.seller_Code
     left join blanket_po as bpo
         on spt.region = bpo.region
         and spt.asin = bpo.asin
@@ -295,7 +284,6 @@ stock_transactions_kwc as (
         'TRANSACTIONS' as type,
         'COMING_ORDER' as sub_type,
         awd.eta as stock_date,
-        --, po.seller_code
         awd.region,
         awd.asin,
         sum(awd.quantity_tobe_received) as stock_quantity
@@ -321,7 +309,6 @@ stock_transactions_kwc as (
         'TRANSACTIONS' as type,
         'COMING_ORDER' as sub_type,
         po.eta as stock_date,
-        --, po.seller_code
         po.region,
         po.asin,
         sum(po.quantity_tobe_received) as stock_quantity
@@ -343,7 +330,6 @@ stock_transactions_kwc as (
                 and coalesce(pox.warehouse_type, '-') = 'FBA'
                 and po.asin = pox.asin
                 and po.region = pox.region
-                --and po.seller_code = pox.seller_code
                 and po.eta = pox.eta
                 and po.warehouse_type = pox.warehouse_type
                 and pox.seller_code in ('KWC')
@@ -362,7 +348,6 @@ stock_transactions_kwc as (
         'TRANSACTIONS' as type,
         'TARGET_SALES' as sub_type,
         dp.forecasting_date as stock_date,
-        --'KWC' seller_Code,
         region,
         asin,
         (-1) * sales_units_per_day as daily_units
@@ -377,12 +362,10 @@ stock_transactions_kwc as (
 
 stock_temp as (
     select
-        --row_number() over (partition by seller_code, region, asin order by stock_Date, type) seq_num
         type,
         sub_type,
         stock_date,
         region,
-        --,SELLER_CODE as SELLER_CODE
         asin,
         stock_quantity,
         row_number() over (
@@ -395,12 +378,10 @@ stock_temp as (
 
 stock_temp_kwc as (
     select
-        --row_number() over (partition by seller_code, region, asin order by stock_Date, type) seq_num
         type,
         sub_type,
         stock_date,
         region,
-        --,SELLER_CODE as SELLER_CODE
         asin,
         stock_quantity,
         row_number() over (
@@ -416,7 +397,6 @@ cte as (
         t.type,
         t.sub_type,
         t.stock_date,
-        --,t.SELLER_CODE as SELLER_CODE
         t.region,
         t.asin,
         t.stock_quantity, --number
@@ -433,7 +413,6 @@ cte as (
         sub.type,
         sub.sub_type,
         sub.stock_date,
-        --,sub.SELLER_CODE as SELLER_CODE
         sub.region,
         sub.asin,
         sub.stock_quantity,  --number
@@ -445,7 +424,6 @@ cte as (
     from cte as main inner join
         stock_temp as sub
         on sub.seq_num = main.seq_num + 1
-        --and sub.seller_code = main.seller_code
         and main.asin = sub.asin
         and main.region = sub.region
 
@@ -457,7 +435,6 @@ cte_kwc as (
         t.type,
         t.sub_type,
         t.stock_date,
-        --,t.SELLER_CODE as SELLER_CODE
         t.region,
         t.asin,
         t.stock_quantity, --number
@@ -474,7 +451,6 @@ cte_kwc as (
         sub.type,
         sub.sub_type,
         sub.stock_date,
-        --,sub.SELLER_CODE as SELLER_CODE
         sub.region,
         sub.asin,
         sub.stock_quantity,  --number
@@ -486,7 +462,6 @@ cte_kwc as (
     from cte_kwc as main inner join
         stock_temp_kwc as sub
         on sub.seq_num = main.seq_num + 1
-        --and sub.seller_code = main.seller_code
         and main.asin = sub.asin
         and main.region = sub.region
 

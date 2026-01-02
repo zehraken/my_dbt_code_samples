@@ -1,0 +1,78 @@
+version: 2
+
+models:
+  - name: supply_chain_fct_bom_hierarchy
+    description: >
+      Fact table that contains the complete hierarchical structure of Bill of Materials (BOM) relationships.
+      Uses recursive CTE to traverse multi-level BOM hierarchies where components can themselves be assemblies
+      of other components. This table expands the flat BOM structure from supply_chain_fct_bom_overview into
+      a hierarchical tree, showing all nested component relationships at every level.
+      
+      The model identifies top-level assemblies (items that are not components of any other assembly) and
+      recursively traverses down through all levels to find all components and sub-components. For each
+      relationship, it calculates the cumulative component quantity needed at each level by multiplying
+      quantities through the hierarchy path.
+      
+      Key features:
+      - Identifies top-level assemblies (root nodes)
+      - Traverses multi-level component hierarchies recursively
+      - Calculates cumulative component quantities across levels
+      - Tracks the path from top-level assembly to each component
+      - Identifies leaf nodes (components that are not assemblies themselves)
+    config:
+      elementary:
+        timestamp_column: null  # No timestamp column as this is a structural/hierarchical table
+    columns:
+        - name: surrogate_key
+          description: >
+            Unique surrogate key generated from top_level_assembly and detail_component using dbt_utils.generate_surrogate_key().
+            This ensures uniqueness for each assembly-component relationship at any level in the hierarchy.
+            Format: Hash of concatenated top_level_assembly and detail_component values.
+          data_tests:
+            - unique
+            - not_null
+            
+        - name: top_level_assembly
+          description: >
+            The root-level assembly item that is not a component of any other assembly. This represents the
+            top-level product or assembly in the BOM hierarchy. Identified by finding assembly items that
+            do not appear as component_item in any other BOM record. All components and sub-components
+            in the hierarchy are traced back to this top-level assembly.
+            
+        - name: detail_component
+          description: >
+            A component item that appears at any level in the BOM hierarchy under the top_level_assembly.
+            This can be a direct component (level 1), a sub-component (level 2+), or even a nested
+            assembly that itself contains other components. The component may appear at multiple levels
+            if it's used in different sub-assemblies within the same top-level product.
+            
+        - name: level
+          description: >
+            The depth or level in the BOM hierarchy, starting from 1 for direct components of the
+            top_level_assembly. Level 1 represents immediate components, level 2 represents components
+            of those components, and so on. This helps understand how deeply nested a component is
+            within the overall product structure.
+            
+        - name: path
+          description: >
+            A string representation of the hierarchical path from top_level_assembly to detail_component,
+            with each level separated by '->'. For example, 'ASSEMBLY01->COMPONENT01->SUBCOMPONENT01'
+            shows that SUBCOMPONENT01 is used in COMPONENT01, which is used in ASSEMBLY01. This path
+            helps visualize the complete relationship chain and is useful for debugging and understanding
+            complex multi-level BOM structures.
+            
+        - name: is_leaf
+          description: >
+            Flag indicating whether the detail_component is a leaf node in the BOM hierarchy.
+            Values: 'Y' if the component is not an assembly itself (i.e., it does not appear as an
+            assembly_item in any BOM record), 'N' if it is also an assembly that contains other components.
+            Leaf nodes represent the most granular level of components that cannot be broken down further.
+            
+        - name: component_quantity
+          description: >
+            The cumulative quantity of the detail_component required at this level in the hierarchy.
+            For level 1 components, this is the direct quantity from the BOM. For deeper levels,
+            this is calculated by multiplying the component quantities through the hierarchy path.
+            For example, if ASSEMBLY needs 2x COMPONENT, and COMPONENT needs 3x SUBCOMPONENT, then
+            SUBCOMPONENT will have component_quantity = 2 * 3 = 6 at level 2. This cumulative
+            quantity represents the total amount needed per top-level assembly unit.

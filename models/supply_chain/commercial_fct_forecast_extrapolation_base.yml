@@ -1,0 +1,131 @@
+version: 2
+
+models:
+  - name: commercial_fct_forecast_extrapolation_base
+    description: >
+      Base fact table for forecast extrapolation that enhances sales data with historical extrapolation
+      adjustments. This table takes extrapolated sales data from commercial_fct_forecast_extrapolation_sales
+      and applies additional smoothing logic based on historical patterns.
+      
+      Key functionality:
+      - For products with stock-out conditions (STOCK_OUT_MONTH or STOCK_OUT_7d = 1), replaces extrapolated
+        values with the average of the last 3 months' extrapolated values from historical data
+      - Uses self-referencing incremental logic to look back at previous months' data (important: full refresh
+        should never be done on this table as it breaks the self-referencing logic)
+      - Provides smoothed extrapolation values (Extrapolated_unit_month and Extrapolated_unit_7d) that account
+        for stock-out periods and historical trends
+      - Processes only the current reporting month (yesterday's date) in incremental runs
+      
+      The model uses a self-referencing pattern where incremental runs query the existing table to calculate
+      3-month rolling averages, ensuring continuity in extrapolation adjustments across time periods.
+    config:
+      elementary:
+        timestamp_column: null  # No single timestamp column, uses year_month for temporal dimension
+    columns:
+        - name: surrogate_key
+          description: >
+            Unique surrogate key generated from channel, region, asin, and year_month using
+            dbt_utils.generate_surrogate_key(). Ensures uniqueness for each channel-region-ASIN-month
+            combination. Used as the unique key for incremental materialization strategy.
+          data_tests:
+            - unique
+            - not_null
+            
+        - name: seller_code
+          description: >
+            Seller code identifier representing the brand or seller. Used to segment forecast data
+            by seller and calculate seller-specific extrapolation patterns.
+            
+        - name: region
+          description: >
+            Geographic region code where the sales occurred. Used to segment forecast data by region
+            and calculate region-specific extrapolation adjustments. Examples: 'US', 'EU', etc.
+            
+        - name: channel
+          description: >
+            Sales channel identifier (cast to varchar(20)). Represents the sales channel through which
+            the product was sold. Used to segment forecast data by channel and calculate channel-specific
+            extrapolation patterns.
+            
+        - name: asin
+          description: >
+            Amazon Standard Identification Number (ASIN) identifying the product. Forecast extrapolation
+            is calculated separately for each ASIN-region-channel combination.
+            
+        - name: year_month
+          description: >
+            Year and month in YYYYMM format (e.g., '202401' for January 2024). Represents the month
+            for which the forecast extrapolation is calculated. The model processes only the current
+            reporting month (yesterday's date) in incremental runs.
+            
+        - name: units_sold
+          description: >
+            Actual units sold during the month, sourced from commercial_fct_forecast_extrapolation_sales.
+            This is the base sales figure before extrapolation adjustments. May be adjusted for stock-out
+            periods in the source model.
+            
+        - name: oos_days
+          description: >
+            Number of out-of-stock (OOS) days during the month. Represents days when the product was
+            unavailable for sale. Used to identify stock-out conditions and adjust extrapolation values
+            accordingly. NULL values may indicate no stock-out data available.
+            
+        - name: days_count
+          description: >
+            Total number of days in the month. Used as the denominator for calculating daily sales rates
+            and extrapolating monthly sales when stock-outs occurred. Accounts for different month lengths
+            (28-31 days).
+            
+        - name: sold_days
+          description: >
+            Number of days during the month when units were actually sold (days with units_sold > 0).
+            Used to calculate average daily sales velocity and extrapolate sales for days when stock was
+            available but no sales occurred.
+            
+        - name: extrapolated_units_sold
+          description: >
+            Base extrapolated units sold for the month, calculated in commercial_fct_forecast_extrapolation_sales.
+            This value adjusts actual units_sold for stock-out periods by extrapolating sales based on
+            available stock days. For months with partial stock-outs, this represents what sales would
+            have been if stock was available throughout the month.
+            
+        - name: stock_out_month
+          description: >
+            Binary flag indicating whether the product was out of stock for the entire month.
+            Values:
+            - 1: Product was out of stock for all days in the month (OOS_DAYS = DAYS_COUNT) or OOS_DAYS is NULL
+            - 0: Product had at least some stock availability during the month
+            When this flag is 1, Extrapolated_unit_month uses historical 3-month average instead of
+            the base extrapolated_units_sold value.
+            
+        - name: stock_out_7d
+          description: >
+            Binary flag indicating whether the product was out of stock for 7 or more days during the month.
+            Values:
+            - 1: Product was out of stock for 7+ days (OOS_DAYS >= 7) or OOS_DAYS is NULL
+            - 0: Product had stock available for most of the month (less than 7 days out of stock)
+            When this flag is 1, Extrapolated_unit_7d uses historical 3-month average instead of the
+            base extrapolated_units_sold value.
+            
+        - name: extrapolated_unit_month
+          description: >
+            Final extrapolated units sold adjusted for full-month stock-outs. If STOCK_OUT_MONTH = 1,
+            this value uses the average of the last 3 months' Extrapolated_unit_month values from
+            historical data (if available), otherwise falls back to EXTRAPOLATED_UNITS_SOLD. If
+            STOCK_OUT_MONTH = 0, this equals EXTRAPOLATED_UNITS_SOLD. This smoothing helps account
+            for extended stock-out periods where historical patterns provide better forecasts than
+            month-specific extrapolation.
+            
+        - name: extrapolated_unit_7d
+          description: >
+            Final extrapolated units sold adjusted for 7+ day stock-outs. If STOCK_OUT_7d = 1, this
+            value uses the average of the last 3 months' Extrapolated_unit_7d values from historical
+            data (if available), otherwise falls back to EXTRAPOLATED_UNITS_SOLD. If STOCK_OUT_7d = 0,
+            this equals EXTRAPOLATED_UNITS_SOLD. This provides a smoothed forecast for products with
+            significant but not complete stock-out periods.
+            
+        - name: etl_run_time
+          description: >
+            Timestamp indicating when the ETL process ran and inserted/updated this record. Captured
+            using sysdate() function. Useful for tracking data freshness and debugging incremental
+            run issues.

@@ -1,0 +1,107 @@
+version: 2
+
+models:
+  - name: supply_chain_fct_inv_tr_demands
+    description: >
+      Fact table that calculates inventory stock run-down (demand projection) over time based on demand plan data
+      and various stock sources. Uses recursive CTE to simulate stock movements day-by-day, tracking how inventory
+      levels change as incoming orders arrive and sales consume stock.
+      
+      The model processes two separate flows:
+      1. Standard sellers (non-KWC): Combines FBA stocks, 3PL stocks, transfer orders, blanket POs, purchase orders,
+         AWD transfer orders, kitting work orders, and APLL quantities
+      2. KW-Commerce (KWC): Similar sources but with KWC-specific allocations including Asia stocks and WHEU quantities
+      
+      For each ASIN-region combination, the model:
+      - Starts with initial on-hand stock (INITIALSTOCK type)
+      - Adds incoming orders (COMING_ORDER type) at their ETA dates
+      - Subtracts daily sales demand (TARGET_SALES type) from demand plan
+      - Calculates cumulative stock levels chronologically, ensuring stock never goes below zero
+      
+      The recursive calculation ensures that stock levels are properly sequenced by date and transaction type,
+      providing a forward-looking projection of inventory availability.
+    config:
+      elementary:
+        timestamp_column: stock_date
+    columns:
+        - name: surrogate_key
+          description: >
+            Unique surrogate key generated from seq_num, type, sub_type, stock_date, region, and asin using
+            dbt_utils.generate_surrogate_key(). This ensures uniqueness for each transaction/event in the
+            stock run-down calculation. Used for incremental runs and as the unique key for the table.
+          data_tests:
+            - unique
+            - not_null
+            
+        - name: seq_num
+          description: >
+            Sequential number assigned to each transaction/event for a given region-ASIN combination,
+            ordered by stock_date and type. Used to sequence transactions chronologically for the recursive
+            stock calculation. Starts at 1 for INITIALSTOCK and increments for each subsequent transaction.
+            This ensures proper ordering when calculating cumulative stock levels.
+            
+        - name: type
+          description: >
+            Transaction type category indicating the nature of the stock movement.
+            Values:
+            - 'INITIALSTOCK': Starting inventory level at the beginning of the projection period
+            - 'TRANSACTIONS': Stock movements including incoming orders and sales demand
+            Used to categorize and sequence different types of stock events in the calculation.
+            
+        - name: sub_type
+          description: >
+            Detailed sub-category of the transaction type, providing more granular classification.
+            Values:
+            - 'ON HAND': Initial on-hand stock quantity (used with INITIALSTOCK type)
+            - 'COMING_ORDER': Incoming stock from purchase orders, transfer orders, work orders, or APLL quantities
+            - 'TARGET_SALES': Daily sales demand from demand plan (negative quantity representing stock consumption)
+            Helps identify the specific source or nature of each stock movement for analysis and debugging.
+            
+        - name: stock_date
+          description: >
+            Date when the stock transaction occurs or when the stock level is effective. For INITIALSTOCK,
+            this is the reporting date. For COMING_ORDER, this is the ETA (estimated time of arrival) date.
+            For TARGET_SALES, this is the forecasting_date from the demand plan. This date is used to
+            sequence transactions chronologically and project stock levels forward in time.
+            
+        - name: seller_code
+          description: >
+            Seller code derived from the ASIN via int_product_brand lookup. Identifies which seller/brand
+            owns the product. Used for filtering and analysis by seller. Can be NULL if ASIN is not found
+            in the product brand mapping.
+            
+        - name: region
+          description: >
+            Geographic region code where the stock is located or where the transaction occurs.
+            Examples: 'US', 'EU', 'WHEU', etc. Used to track inventory by geographic location and
+            calculate region-specific stock run-down projections.
+            
+        - name: asin
+          description: >
+            Amazon Standard Identification Number (ASIN) identifying the product. The stock run-down
+            calculation is performed separately for each ASIN-region combination. Blank ASINs ('(blank)')
+            are excluded from the calculation.
+            
+        - name: stock_quantity
+          description: >
+            The quantity change associated with this specific transaction. For INITIALSTOCK/ON HAND,
+            this is the starting stock quantity (positive). For COMING_ORDER, this is the quantity
+            to be received (positive). For TARGET_SALES, this is the daily sales units (negative,
+            representing stock consumption). This is the raw transaction amount before cumulative calculation.
+            
+        - name: new_on_hand
+          description: >
+            The cumulative stock level after applying this transaction, calculated recursively.
+            Starts with the INITIALSTOCK quantity and then adds/subtracts subsequent transactions
+            chronologically. The calculation ensures stock never goes below zero (if calculation
+            would result in negative stock, it's set to 0). This represents the projected
+            on-hand inventory level after this transaction is processed.
+            
+        - name: kwc_flag
+          description: >
+            Boolean flag indicating whether this record belongs to the KW-Commerce (KWC) flow.
+            Values:
+            - 'FALSE': Standard seller flow (non-KWC sellers)
+            - 'TRUE': KW-Commerce specific flow with KWC-specific stock sources and allocations
+            Used to distinguish between the two separate calculation flows and allows filtering
+            or analysis by seller type.
